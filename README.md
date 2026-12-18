@@ -44,3 +44,10 @@ python3 scripts/check_binding.py
 - **Theorem:** `QldpcFormal.Cert108.bb_108_8_10_exact_css_certificate`
 - **Axioms:** `[propext, Classical.choice, Quot.sound]`
 - **Replay:** `lake build QldpcFormal.Cert108 && python3 scripts/check_binding.py --module Cert108Data`
+
+### `[[126, 12, 10]]` Bivariate Bicycle Code (`codes/126-12-10.json`)
+
+- **Binding SHA-256 (`checks_sha256`):** `94779a3fb5583cbe524a6fe21000e1cc5d96c57c979bf77191c7a40978f1a869`
+- **Theorem:** `QldpcFormal.Cert126.bb_126_12_10_exact_css_certificate`
+- **Axioms:** `[propext, Classical.choice, Quot.sound]`
+- **Replay:** `lake build QldpcFormal.Cert126 && python3 scripts/check_binding.py --module Cert126Data`
