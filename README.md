@@ -28,3 +28,19 @@ Proves directly in Lean 4's kernel:
 lake build QldpcFormal.Cert144
 python3 scripts/check_binding.py
 ```
+
+---
+
+### `[[90, 8, 10]]` IBM Nature 2024 Bivariate Bicycle Code (`codes/90-8-10.json`)
+
+- **Binding SHA-256 (`checks_sha256`):** `26ab836d65362e3010d5708a75d33e22113b88343ae9abe2f4996a6fb1d3557b`
+- **Theorem:** `QldpcFormal.Cert90.bb_90_8_10_exact_css_certificate`
+- **Axioms:** `[propext, Classical.choice, Quot.sound]`
+- **Replay:** `lake build QldpcFormal.Cert90 && python3 scripts/check_binding.py --module Cert90Data`
+
+### `[[108, 8, 10]]` IBM Nature 2024 Bivariate Bicycle Code (`codes/108-8-10.json`)
+
+- **Binding SHA-256 (`checks_sha256`):** `532a244bb707a9a43fdc8d05cfcc78ea4063d6419a8bd64e039261ef81ec2a55`
+- **Theorem:** `QldpcFormal.Cert108.bb_108_8_10_exact_css_certificate`
+- **Axioms:** `[propext, Classical.choice, Quot.sound]`
+- **Replay:** `lake build QldpcFormal.Cert108 && python3 scripts/check_binding.py --module Cert108Data`

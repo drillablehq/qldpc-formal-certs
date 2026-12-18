@@ -2816,4 +2816,83 @@ theorem css_exact_distance_of_stream
         (getTable qmtZ mask128 128 0) (W - 1) 0 0 stream hcon (Or.inl rfl) hreplay
   exact ⟨hdX, zx_duality_distance hzx.1 hndX hltX hndZ hltZ hzx.2.1 hzx.2.2 hdX⟩
 
+/-- Two-orbit automorphism anchor reduction for general Bivariate Bicycle codes `[[2lm, k, d]]`:
+    if every qubit `q < n` is reachable from anchor `0` or anchor `a1` under `gens`,
+    then any stabilizer-minimal logical `v` yields an equal-weight one with `u 0 = true` or `u a1 = true`. -/
+theorem two_orbit_anchor_reduction {n a1 : Nat} {HX HZ : List (List Nat)}
+    {gens : List PermData} {words : List (List Nat)}
+    (hndX : ∀ r ∈ HX, r.Nodup) (hltX : ∀ r ∈ HX, ∀ q ∈ r, q < n)
+    (hndZ : ∀ r ∈ HZ, r.Nodup) (hltZ : ∀ r ∈ HZ, ∀ q ∈ r, q < n)
+    (hgens : ∀ p ∈ gens, IsPerm n p.f p.finv ∧ PreservesRows n p.f HX HX ∧ PreservesRows n p.f HZ HZ)
+    (horb : ∀ q, q < n → applyWordIdx gens (words.getD q []) 0 = q ∨ applyWordIdx gens (words.getD q []) a1 = q)
+    {v : Vec} (hL : IsLogical n HX HZ v) (hsm : StabMin HX v) :
+    (∃ u : Vec, IsLogical n HX HZ u ∧ StabMin HX u ∧ hammingWeight n u = hammingWeight n v ∧ u 0 = true) ∨
+    (∃ u : Vec, IsLogical n HX HZ u ∧ StabMin HX u ∧ hammingWeight n u = hammingWeight n v ∧ u a1 = true) := by
+  rcases logical_nonzero hL with ⟨q, hq, hvq⟩
+  let w := words.getD q []
+  let u := applyWordVec gens w v
+  rcases applyWordVec_preserves hndX hltX hndZ hltZ hgens w hL hsm with ⟨huL, husm, huwt⟩
+  rcases horb q hq with h0 | h1
+  · left; exact ⟨u, huL, husm, huwt, by unfold u; rw [applyWordVec_eval, h0, hvq]⟩
+  · right; exact ⟨u, huL, husm, huwt, by unfold u; rw [applyWordVec_eval, h1, hvq]⟩
+
+/-- End-to-end exact distance theorem for a 2-orbit, odd-column-weight, ZX-dual CSS code
+    (such as general Bivariate Bicycle codes `[[90, 8, 10]]` and `[[108, 8, 10]]`).
+    Orbit 0 (`0 ↦ q`) is refuted directly on `(HX, HZ)` via `stream0`;
+    Orbit 1 (`a1 ↦ q`) is mapped to qubit 0 via a verified qubit-swap permutation `swapA`
+    (`swapA.f 0 = a1`) onto `(HX1, HZ1)` and refuted via `stream1`. -/
+theorem css_exact_distance_of_two_streams
+    {n a1 mZ mX maxCol cmtZ0 cctZ0 qmtZ0 cmtX0 cmtZ1 cctZ1 qmtZ1 cmtX1 W fuel : Nat}
+    {HX HZ HX1 HZ1 : List (List Nat)}
+    {gens : List PermData} {words : List (List Nat)} {swapA zx : PermData}
+    {stream0 stream1 : List Nat}
+    (hn : 0 < n) (hW : 0 < W) (hWeven : W % 2 = 0)
+    (hcomm : CssCommute HX HZ)
+    (ht0 : TablesMatch n mZ mX maxCol HX HZ cmtZ0 cctZ0 qmtZ0 cmtX0)
+    (ht1 : TablesMatch n mZ mX maxCol HX1 HZ1 cmtZ1 cctZ1 qmtZ1 cmtX1)
+    (hoddZ : ∀ q, q < n → colCount HZ q % 2 = 1)
+    (hgens : ∀ p ∈ gens, IsPerm n p.f p.finv ∧ PreservesRows n p.f HX HX ∧ PreservesRows n p.f HZ HZ)
+    (horb : ∀ q, q < n → applyWordIdx gens (words.getD q []) 0 = q ∨ applyWordIdx gens (words.getD q []) a1 = q)
+    (hswap : IsPerm n swapA.f swapA.finv ∧ PreservesRows n swapA.f HX HX1 ∧ PreservesRows n swapA.f HZ HZ1 ∧ swapA.f 0 = a1)
+    (hzx : IsPerm n zx.f zx.finv ∧ PreservesRows n zx.f HX HZ ∧ PreservesRows n zx.f HZ HX)
+    (hreplay0 : (replayLoop mZ mX maxCol cmtZ0 cctZ0 qmtZ0 cmtX0 fuel 0 0 1 ((Nat.shiftLeft 1 n) - 2)
+                   (getTable qmtZ0 mask128 128 0) (W - 1) 0 0 stream0).isOk = true)
+    (hreplay1 : (replayLoop mZ mX maxCol cmtZ1 cctZ1 qmtZ1 cmtX1 fuel 0 0 1 ((Nat.shiftLeft 1 n) - 2)
+                   (getTable qmtZ1 mask128 128 0) (W - 1) 0 0 stream1).isOk = true) :
+    (∀ v : Vec, IsLogical n HX HZ v → W + 2 ≤ hammingWeight n v) ∧
+    (∀ v : Vec, IsLogical n HZ HX v → W + 2 ≤ hammingWeight n v) := by
+  have hndX : ∀ r ∈ HX, r.Nodup := fun r hr => (ht0.2.2.2.1 r hr).1
+  have hltX : ∀ r ∈ HX, ∀ q ∈ r, q < n := fun r hr => (ht0.2.2.2.1 r hr).2.2
+  have hndZ : ∀ r ∈ HZ, r.Nodup := fun r hr => (ht0.2.2.1 r hr).1
+  have hltZ : ∀ r ∈ HZ, ∀ q ∈ r, q < n := fun r hr => (ht0.2.2.1 r hr).2
+  have hndX1 : ∀ r ∈ HX1, r.Nodup := fun r hr => (ht1.2.2.2.1 r hr).1
+  have hltX1 : ∀ r ∈ HX1, ∀ q ∈ r, q < n := fun r hr => (ht1.2.2.2.1 r hr).2.2
+  have hndZ1 : ∀ r ∈ HZ1, r.Nodup := fun r hr => (ht1.2.2.1 r hr).1
+  have hltZ1 : ∀ r ∈ HZ1, ∀ q ∈ r, q < n := fun r hr => (ht1.2.2.1 r hr).2
+  have hdX : ∀ v : Vec, IsLogical n HX HZ v → W + 2 ≤ hammingWeight n v := by
+    intro v hL
+    by_cases hge : W + 2 ≤ hammingWeight n v
+    · exact hge
+    · exfalso
+      have hev := ker_even_weight hndZ hltZ hoddZ hL.1
+      have hleW : hammingWeight n v ≤ W := by omega
+      rcases min_weight_stab_min hcomm hndX hltX (hammingWeight n v) v hL rfl hleW with
+        ⟨vstar, hLstar, hwtstar, hsmstar⟩
+      rcases two_orbit_anchor_reduction hndX hltX hndZ hltZ hgens horb hLstar hsmstar with
+        ⟨u, huL, husm, huwt, hu0⟩ | ⟨u, huL, husm, huwt, hua1⟩
+      · have hcon := init_consistent ht0 hn hW hu0 (by omega)
+        exact replayLoop_sound ht0 huL.1 husm fuel 0 0 1 ((Nat.shiftLeft 1 n) - 2)
+          (getTable qmtZ0 mask128 128 0) (W - 1) 0 0 stream0 hcon (Or.inl rfl) hreplay0
+      · let u' := pullback swapA.f u
+        have hu'L : IsLogical n HX1 HZ1 u' :=
+          pullback_preserves_logical hswap.1 hndZ hltZ hndZ1 hltZ1 hswap.2.2.1 hswap.2.1 huL
+        have hu'sm : StabMin HX1 u' :=
+          pullback_stabMin hswap.1 hndX hltX hndX1 hltX1 hswap.2.1 husm
+        have hu'wt : hammingWeight n u' = hammingWeight n u := hammingWeight_pullback hswap.1 u
+        have hu'0 : u' 0 = true := by unfold u' pullback; rw [hswap.2.2.2]; exact hua1
+        have hcon1 := init_consistent ht1 hn hW hu'0 (by omega)
+        exact replayLoop_sound ht1 hu'L.1 hu'sm fuel 0 0 1 ((Nat.shiftLeft 1 n) - 2)
+          (getTable qmtZ1 mask128 128 0) (W - 1) 0 0 stream1 hcon1 (Or.inl rfl) hreplay1
+  exact ⟨hdX, zx_duality_distance hzx.1 hndX hltX hndZ hltZ hzx.2.1 hzx.2.2 hdX⟩
+
 end QldpcFormal
