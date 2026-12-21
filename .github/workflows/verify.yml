@@ -1,0 +1,162 @@
+name: Verify Formal qLDPC Certificates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Lean toolchain from lean-toolchain
+        run: |
+          TC="$(tr -d '[:space:]' < lean-toolchain)"
+          curl https://elan.lean-lang.org/elan-init.sh -sSf | sh -s -- -y --default-toolchain "$TC"
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+          "$HOME/.elan/bin/lean" --version
+
+      - name: Static Lean hygiene, README bindings, STE prose, and SHA-256 bindings
+        run: |
+          python3 - <<'PY'
+          import ast, re, subprocess, sys
+          from pathlib import Path
+
+          root = Path(".")
+          lean_files = sorted(root.glob("QldpcFormal/*.lean"))
+          assert lean_files, "no QldpcFormal/*.lean files found"
+
+          # 1. Zero banned Lean constructs
+          for lf in lean_files:
+              txt = lf.read_text(encoding="utf-8")
+              no_block = re.sub(r"/-.*?-/", "", txt, flags=re.S)
+              no_comm = re.sub(r"--.*", "", no_block)
+              for kw, pat in (
+                  ("sorry", r"\bsorry\b"),
+                  ("admit", r"\badmit\b"),
+                  ("native_decide", r"\bnative_decide\b"),
+                  ("ofReduceBool", r"\bofReduceBool\b"),
+                  ("axiom", r"^\s*axiom\b"),
+              ):
+                  hits = re.findall(pat, no_comm, flags=re.M)
+                  if hits:
+                      sys.exit(f"ERROR: banned `{kw}` in {lf} ({len(hits)} hits)")
+
+          # 2. Python script hygiene
+          for pf in sorted(root.glob("scripts/*.py")):
+              src = pf.read_text(encoding="utf-8")
+              ast.parse(src)
+              if re.search(r"\b(?:Wait:|TODO|FIXME|XXX|HACK)\b", src):
+                  sys.exit(f"ERROR: scratchpad/TODO marker in {pf}")
+
+          # 3. Verify every *Data.lean binding hash
+          for df in sorted(root.glob("QldpcFormal/*Data.lean")):
+              subprocess.check_call([sys.executable, "scripts/check_binding.py", "--module", df.stem])
+
+          # 4. Verify every QldpcFormal.* theorem cited in README.md exists
+          decl_re = re.compile(r"^\s*(?:private\s+|protected\s+)?(?:theorem|lemma|def)\s+([A-Za-z0-9_'.]+)", re.M)
+          decls = set()
+          for lf in lean_files:
+              decls.update(decl_re.findall(lf.read_text(encoding="utf-8")))
+          readme = (root / "README.md").read_text(encoding="utf-8")
+          for tok in sorted(set(re.findall(r"`(QldpcFormal\.[A-Za-z0-9_.]+)`", readme))):
+              if tok.split(".")[-1] not in decls:
+                  sys.exit(f"ERROR: README cites missing Lean declaration `{tok}`")
+
+          # 5. Enforce ASD-STE100 <=25w sentence cap on README prose
+          in_code = False
+          over = []
+          for lineno, raw in enumerate(readme.splitlines(), 1):
+              s = raw.strip()
+              if s.startswith("```"):
+                  in_code = not in_code
+                  continue
+              if in_code or not s or s.startswith(("#", "|", "---", "[![")):
+                  continue
+              clean = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
+              clean = re.sub(r"`[^`]+`", "CODE", clean)
+              clean = re.sub(r"^(?:[-*+]|\d+\.)\s+", "", clean)
+              for sent in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9`(*\"'])", clean):
+                  wc = len(re.findall(r"[A-Za-z0-9_'-]+", sent))
+                  if wc > 25:
+                      over.append((lineno, wc, sent[:80]))
+          if over:
+              sys.exit(f"ERROR: README prose exceeds 25-word STE cap: {over}")
+          print(f"Static hygiene, bindings, README checks, and STE prose PASSED ({len(lean_files)} Lean files)")
+          PY
+
+      - name: Build every certificate and audit transitive Lean kernel axioms
+        run: |
+          python3 - <<'PY'
+          import re, subprocess, sys
+          from pathlib import Path
+
+          allowed = {"propext", "Classical.choice", "Quot.sound"}
+          cert_files = sorted(
+              p for p in Path("QldpcFormal").glob("Cert*.lean") if not p.stem.endswith("Data")
+          )
+          assert cert_files, "no QldpcFormal/Cert*.lean modules found"
+
+          audit_lines = []
+          for cf in cert_files:
+              mod = f"QldpcFormal.{cf.stem}"
+              print(f"Building {mod}...")
+              subprocess.check_call(["lake", "build", mod])
+              audit_lines.append(f"import {mod}")
+
+          thm_re = re.compile(r"^\s*(?:theorem|lemma)\s+([A-Za-z0-9_'.]+)", re.M)
+          expected_thms = 0
+          for cf in cert_files:
+              mod = f"QldpcFormal.{cf.stem}"
+              text = cf.read_text(encoding="utf-8")
+              ns_stack = []
+              for raw in text.splitlines():
+                  s = raw.strip()
+                  m_ns = re.match(r"^namespace\s+([A-Za-z0-9_.']+)", s)
+                  if m_ns:
+                      ns_stack.append(m_ns.group(1))
+                      continue
+                  m_end = re.match(r"^end\s+([A-Za-z0-9_.']+)", s)
+                  if m_end and ns_stack and ns_stack[-1] == m_end.group(1):
+                      ns_stack.pop()
+                      continue
+                  m_t = thm_re.match(raw)
+                  if m_t:
+                      full = ".".join(ns_stack + [m_t.group(1)]) if ns_stack else m_t.group(1)
+                      audit_lines.append(f"#print axioms {full}")
+                      expected_thms += 1
+
+          p = subprocess.run(
+              ["lake", "env", "lean", "--stdin"],
+              input="\n".join(audit_lines) + "\n",
+              text=True,
+              capture_output=True,
+              check=True,
+          )
+          combined = p.stdout + "\n" + p.stderr
+          seen = 0
+          for ln in combined.splitlines():
+              s = ln.strip()
+              m = re.match(r"^'([^']+)' depends on axioms: \[([^\]]*)\]", s)
+              if m:
+                  seen += 1
+                  axs = {a.strip() for a in m.group(2).split(",") if a.strip()}
+                  bad = axs - allowed
+                  if bad:
+                      sys.exit(f"ERROR: {m.group(1)} uses disallowed axioms: {sorted(bad)}")
+              elif "does not depend on any axioms" in s:
+                  seen += 1
+          assert seen == expected_thms, f"expected {expected_thms} axiom lines, saw {seen}"
+          print(f"PASS: audited {seen} theorems across {len(cert_files)} certificate modules (standard axioms only)")
+          PY
